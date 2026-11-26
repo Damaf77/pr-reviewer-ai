@@ -9,6 +9,7 @@ description = "AI-assisted pull request review"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "celery[redis]",
     "fastapi",
     "httpx",
     "python-dotenv",

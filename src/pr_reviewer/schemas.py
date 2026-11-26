@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-MAX_DIFF_CHARS = 30_000
+MAX_DIFF_CHARS = 150_000
 
 
 class ReviewRequest(BaseModel):
@@ -33,4 +33,13 @@ class ReviewResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=1_000)
-    findings: list[ReviewFinding]
+    findings: list[ReviewFinding] = Field(max_length=100)
+
+
+class ReviewJob(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    review_id: str = Field(min_length=1, max_length=100)
+    status: Literal["queued", "running", "completed", "failed"]
+    result: ReviewResult | None = None
+    error: str | None = None

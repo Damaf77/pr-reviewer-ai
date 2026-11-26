@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 api_base_url = os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+api_key = os.getenv("APP_API_KEY", "")
+headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 sample_diff = """\
 diff --git a/cart.py b/cart.py
 index 1234567..89abcde 100644
@@ -45,11 +47,10 @@ if submitted:
             response = httpx.post(
                 f"{api_base_url}/reviews",
                 json={"diff": diff},
-                timeout=55.0,
+                headers=headers,
+                timeout=10.0,
             )
-        except httpx.TimeoutException:
-            st.error("Permintaan ke API melewati batas waktu. Silakan coba lagi.")
-        except httpx.RequestError:
+        except httpx.HTTPError:
             st.error("API tidak dapat dihubungi. Pastikan server FastAPI sedang berjalan.")
         else:
             if response.is_error:
@@ -60,28 +61,79 @@ if submitted:
                 st.error(detail)
             else:
                 try:
-                    st.session_state["review_result"] = response.json()
+                    job = response.json()
                 except ValueError:
                     st.error("API mengembalikan respons yang tidak dapat dibaca.")
+                else:
+                    st.session_state["review_id"] = job["review_id"]
+                    st.session_state["review_status"] = job["status"]
+                    st.session_state["review_result"] = None
+                    st.session_state["review_error"] = None
 
-if "review_result" in st.session_state:
-    result = st.session_state["review_result"]
+
+def render_result(result: dict[str, object]) -> None:
     st.subheader("Hasil review")
     st.write(result["summary"])
     findings = result["findings"]
     if not findings:
         st.success("Tidak ditemukan masalah konkret pada diff ini.")
-    else:
-        st.caption(f"{len(findings)} temuan")
-        for finding in findings:
-            location = finding["file_path"]
-            if finding["line"] is not None:
-                location = f"{location}:{finding['line']}"
-            with st.container(border=True):
-                st.markdown(f"**{finding['severity'].upper()} — {finding['title']}**")
-                st.caption(location)
-                st.write(finding["explanation"])
-                st.markdown(f"**Saran:** {finding['suggestion']}")
+        return
+
+    st.caption(f"{len(findings)} temuan")
+    for finding in findings:
+        location = finding["file_path"]
+        if finding["line"] is not None:
+            location = f"{location}:{finding['line']}"
+        with st.container(border=True):
+            st.markdown(f"**{finding['severity'].upper()} — {finding['title']}**")
+            st.caption(location)
+            st.write(finding["explanation"])
+            st.markdown(f"**Saran:** {finding['suggestion']}")
+
+
+@st.fragment(run_every="2s")
+def render_review_job() -> None:
+    review_id = st.session_state.get("review_id")
+    if not review_id:
+        return
+
+    status_text = st.session_state.get("review_status", "queued")
+    if status_text in {"queued", "running"}:
+        try:
+            response = httpx.get(
+                f"{api_base_url}/reviews/{review_id}",
+                headers=headers,
+                timeout=5.0,
+            )
+            response.raise_for_status()
+            job = response.json()
+        except httpx.HTTPError:
+            st.warning("Status review belum dapat diperiksa. Mencoba kembali...")
+            return
+        except ValueError:
+            st.error("API mengembalikan status review yang tidak dapat dibaca.")
+            return
+
+        status_text = job["status"]
+        st.session_state["review_status"] = status_text
+        if status_text == "completed":
+            st.session_state["review_result"] = job["result"]
+        elif status_text == "failed":
+            st.session_state["review_error"] = job["error"]
+
+    if status_text == "queued":
+        st.info("Review masuk antrean, menunggu worker...")
+    elif status_text == "running":
+        st.info("Review sedang diproses...")
+    elif status_text == "failed":
+        st.error(st.session_state.get("review_error") or "Review gagal diproses.")
+    elif status_text == "completed":
+        result = st.session_state.get("review_result")
+        if result is not None:
+            render_result(result)
+
+
+render_review_job()
 
 with st.expander("Konfigurasi dan privasi"):
     st.write(
