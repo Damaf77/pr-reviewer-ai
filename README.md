@@ -57,8 +57,8 @@ The UI starts with a sample diff. Replace it with a Git diff and select
 
 ```powershell
 pytest
-ruff check .
-ruff format --check .
+ruff check src tests
+ruff format --check src tests
 ```
 
 The `.env` file is local-only. Do not commit API keys, credentials, or private
